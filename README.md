@@ -156,6 +156,3 @@ Test results are close to the CV estimate, so there is no sign of overfitting.
 
 TF-IDF is itself fitted on data: it learns the vocabulary and the IDF weight of every term from the document frequencies it sees. If it is fitted on all messages before splitting, test-only words (new phone numbers, short codes, brand names) enter the vocabulary, and the IDF of shared words is calculated using the test documents too. Any count-based cut-off (`min_df`, `max_df`, `max_features`) would also be chosen with test data. The test messages are then represented by a transformer that has already seen them, so the evaluation no longer simulates genuinely new SMS messages, where unseen words are simply dropped. No labels leak, but information about the test inputs does (unsupervised leakage), which gives an optimistic score that will not hold in production. Keeping `TfidfVectorizer` inside the `Pipeline` and fitting it only on training data prevents this; `test_tfidf_learned_from_training_data_only` checks it.
 
-## AI assistance disclosure
-
-This solution was built with the help of an AI coding assistant (Claude Code by Anthropic), used to write and review code, tests and documentation. All design decisions (duplicate policy, model selection rule, threshold) were reviewed, and the results were produced by running the code in this repository.
