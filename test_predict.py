@@ -174,3 +174,38 @@ def test_api_empty_message():
 def test_api_wrong_input(payload):
     r = client.post("/predict", json=payload)
     assert r.status_code == 422
+
+
+# ---------- web page ----------
+
+def test_web_page_loads():
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "text/html" in r.headers["content-type"]
+    assert "<form" in r.text and 'name="message"' in r.text
+
+
+def test_web_page_shows_spam():
+    r = client.get("/", params={"message": "WINNER!! You have won a 1000 cash prize. Call now to claim"})
+    assert r.status_code == 200
+    assert ">SPAM<" in r.text
+    assert "prize" in r.text  # listed as a spam word
+
+
+def test_web_page_shows_ham():
+    r = client.get("/", params={"message": "Are we still meeting for lunch today?"})
+    assert r.status_code == 200
+    assert ">HAM<" in r.text
+
+
+def test_web_page_empty_message():
+    r = client.get("/", params={"message": "   "})
+    assert r.status_code == 200
+    assert "Please type a message" in r.text
+
+
+def test_web_page_escapes_html():
+    r = client.get("/", params={"message": "<script>alert(1)</script> free prize"})
+    assert r.status_code == 200
+    assert "<script>" not in r.text
+    assert "&lt;script&gt;" in r.text
