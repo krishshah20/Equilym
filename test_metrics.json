@@ -1,0 +1,12 @@
+{
+  "model": "Naive Bayes (alpha=0.1)",
+  "test_size": 1035,
+  "accuracy": 0.9845,
+  "spam_precision": 0.9832,
+  "spam_recall": 0.8931,
+  "spam_f1": 0.936,
+  "true_negatives": 902,
+  "false_positives": 2,
+  "false_negatives": 14,
+  "true_positives": 117
+}

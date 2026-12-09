@@ -1,0 +1,176 @@
+"""Tests for the data, the saved model, predict.py and the FastAPI app.
+
+Run with:  pytest -v
+"""
+
+import csv
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import joblib
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics import f1_score, precision_score, recall_score
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+
+from app import app
+from predict import predict_sms
+
+HERE = Path(__file__).resolve().parent
+
+
+# ---------- data and split ----------
+
+@pytest.fixture(scope="module")
+def data():
+    df = pd.read_csv(HERE / "SMSSpamCollection", sep="\t", header=None, names=["label", "message"],
+                     quoting=csv.QUOTE_NONE, encoding="utf-8")
+    return df
+
+
+@pytest.fixture(scope="module")
+def split(data):
+    df = data.drop_duplicates(subset="message", keep="first")
+    y = df["label"].map({"ham": 0, "spam": 1})
+    return train_test_split(df["message"], y, test_size=0.2, stratify=y, random_state=42)
+
+
+def test_dataset_loads_all_rows(data):
+    assert data.shape == (5574, 2)
+    assert set(data["label"]) == {"ham", "spam"}
+    assert (data["label"] == "spam").sum() == 747
+
+
+def test_no_empty_messages(data):
+    assert data["message"].isna().sum() == 0
+    assert (data["message"].str.strip() == "").sum() == 0
+
+
+def test_no_message_in_both_train_and_test(split):
+    X_train, X_test, y_train, y_test = split
+    assert len(X_train) == 4136 and len(X_test) == 1035
+    assert len(set(X_train) & set(X_test)) == 0
+
+
+def test_split_is_stratified(split):
+    X_train, X_test, y_train, y_test = split
+    assert abs(y_train.mean() - y_test.mean()) < 0.01
+
+
+# ---------- saved model ----------
+
+@pytest.fixture(scope="module")
+def model():
+    return joblib.load(HERE / "model.joblib")
+
+
+def test_model_is_full_pipeline(model):
+    assert isinstance(model, Pipeline)
+    assert isinstance(model.named_steps["tfidf"], TfidfVectorizer)
+    assert list(model.classes_) == [0, 1]
+
+
+def test_tfidf_learned_from_training_data_only(model, split):
+    # if the vectorizer had seen test messages its vocabulary would be different
+    X_train, X_test, y_train, y_test = split
+    train_only = TfidfVectorizer(**model.named_steps["tfidf"].get_params()).fit(X_train)
+    assert train_only.vocabulary_ == model.named_steps["tfidf"].vocabulary_
+
+
+def test_saved_metrics_are_reproducible(model, split):
+    X_train, X_test, y_train, y_test = split
+    pred = model.predict(X_test)
+    saved = json.loads((HERE / "test_metrics.json").read_text())
+    assert round(precision_score(y_test, pred), 4) == saved["spam_precision"]
+    assert round(recall_score(y_test, pred), 4) == saved["spam_recall"]
+    assert round(f1_score(y_test, pred), 4) == saved["spam_f1"]
+
+
+# ---------- predict_sms ----------
+
+def test_obvious_spam():
+    result = predict_sms("WINNER!! You have won a 1000 cash prize. Call now to claim your reward.")
+    assert result["label"] == "spam"
+
+
+def test_obvious_ham():
+    result = predict_sms("Hey, are we still meeting for lunch at 1pm today?")
+    assert result["label"] == "ham"
+
+
+def test_probabilities_are_valid():
+    result = predict_sms("Free entry to win tickets, text WIN now")
+    assert 0 <= result["spam_probability"] <= 1
+    assert 0 <= result["ham_probability"] <= 1
+    assert abs(result["spam_probability"] + result["ham_probability"] - 1) < 0.001
+    assert set(result) == {"label", "spam_probability", "ham_probability"}
+
+
+@pytest.mark.parametrize("text", ["", "   ", "\n\t"])
+def test_empty_input_raises(text):
+    with pytest.raises(ValueError):
+        predict_sms(text)
+
+
+@pytest.mark.parametrize("bad", [None, 123, 4.5, ["hello"], b"hello", {"message": "hi"}])
+def test_wrong_type_raises(bad):
+    with pytest.raises(TypeError):
+        predict_sms(bad)
+
+
+# ---------- command line ----------
+
+def run_cli(*args):
+    return subprocess.run([sys.executable, str(HERE / "predict.py"), *args],
+                          capture_output=True, text=True, cwd=HERE)
+
+
+def test_cli_with_example_file():
+    out = run_cli("--file", "example_input.txt")
+    assert out.returncode == 0
+    assert json.loads(out.stdout)["label"] == "spam"
+
+
+def test_cli_with_text():
+    out = run_cli("See you at home tonight, bring the charger")
+    assert out.returncode == 0
+    assert json.loads(out.stdout)["label"] == "ham"
+
+
+def test_cli_empty_text_fails_cleanly():
+    out = run_cli("")
+    assert out.returncode == 1
+    assert "empty" in out.stderr
+
+
+def test_cli_missing_file_fails_cleanly():
+    out = run_cli("--file", "does_not_exist.txt")
+    assert out.returncode == 1
+    assert "Error" in out.stderr
+
+
+# ---------- FastAPI ----------
+
+client = TestClient(app)
+
+
+def test_api_predict():
+    r = client.post("/predict", json={"message": "Congratulations, you won a free prize! Call now"})
+    assert r.status_code == 200
+    assert r.json()["label"] == "spam"
+
+
+def test_api_empty_message():
+    r = client.post("/predict", json={"message": "  "})
+    assert r.status_code == 400
+
+
+@pytest.mark.parametrize("payload", [{"message": 123}, {"message": None}, {"text": "hi"}, {}])
+def test_api_wrong_input(payload):
+    r = client.post("/predict", json=payload)
+    assert r.status_code == 422
