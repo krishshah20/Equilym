@@ -263,9 +263,6 @@ TF-IDF learns a vocabulary and an IDF weight for every word from the data it is 
 Tiago A. Almeida and José María Gómez Hidalgo. Licensed under CC BY 4.0.
 *Contributions to the Study of SMS Spam Filtering: New Collection and Results.* ACM DocEng 2011.
 
-## Author
-
-**Krish Shah** ([krishshah20](https://github.com/krishshah20))
 
 ## AI Assistance
 
