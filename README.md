@@ -266,3 +266,7 @@ Tiago A. Almeida and José María Gómez Hidalgo. Licensed under CC BY 4.0.
 ## Author
 
 **Krish Shah** ([krishshah20](https://github.com/krishshah20))
+
+## AI Assistance
+
+This solution was written with help from an AI assistant. All code was run, checked and understood by me.
