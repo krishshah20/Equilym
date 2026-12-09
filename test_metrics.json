@@ -1,12 +1,32 @@
 {
-  "model": "Naive Bayes (alpha=0.1)",
+  "model": "v2: word + char TF-IDF + Naive Bayes (alpha=0.1)",
   "test_size": 1035,
-  "accuracy": 0.9845,
-  "spam_precision": 0.9832,
-  "spam_recall": 0.8931,
-  "spam_f1": 0.936,
+  "accuracy": 0.9903,
+  "spam_precision": 0.984,
+  "spam_recall": 0.9389,
+  "spam_f1": 0.9609,
   "true_negatives": 902,
   "false_positives": 2,
-  "false_negatives": 14,
-  "true_positives": 117
+  "false_negatives": 8,
+  "true_positives": 123,
+  "stress_test": {
+    "disguised_spam_recall_v1": 0.8015,
+    "disguised_spam_recall_v2": 0.9313,
+    "disguised_ham_blocked_rate_v1": 0.0055,
+    "disguised_ham_blocked_rate_v2": 0.0033,
+    "modern_scams_caught_v1": "2/10",
+    "modern_scams_caught_v2": "3/10",
+    "modern_ham_blocked_v1": "0/8",
+    "modern_ham_blocked_v2": "0/8"
+  },
+  "baseline_v1": {
+    "accuracy": 0.9845,
+    "spam_precision": 0.9832,
+    "spam_recall": 0.8931,
+    "spam_f1": 0.936,
+    "true_negatives": 902,
+    "false_positives": 2,
+    "false_negatives": 14,
+    "true_positives": 117
+  }
 }

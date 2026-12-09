@@ -38,15 +38,20 @@ def predict(request: SMSRequest):
 def spam_words(text, n=5):
     """Words/phrases in the message that push it most towards spam."""
     model = load_model()
-    tfidf = model.named_steps["tfidf"]
+    vectorizer = model.steps[0][1]  # word TF-IDF, or word + char FeatureUnion
     clf = model.named_steps["clf"]
     weights = clf.feature_log_prob_[1] - clf.feature_log_prob_[0]
-    features = tfidf.get_feature_names_out()
+    features = vectorizer.get_feature_names_out()
 
-    present = tfidf.transform([text]).nonzero()[1]
+    # with word + char features, only show the word features (easier to read)
+    has_word_prefix = any(f.startswith("word__") for f in features)
+
+    present = vectorizer.transform([text]).nonzero()[1]
     spammy = [i for i in present if weights[i] > 0]
+    if has_word_prefix:
+        spammy = [i for i in spammy if features[i].startswith("word__")]
     spammy.sort(key=lambda i: weights[i], reverse=True)
-    return [features[i] for i in spammy[:n]]
+    return [features[i].replace("word__", "") for i in spammy[:n]]
 
 
 PAGE = """<!DOCTYPE html>
@@ -85,7 +90,7 @@ PAGE = """<!DOCTYPE html>
     <button type="submit">Check message</button>
   </form>
   {result}
-  <div class="footer">TF-IDF + Naive Bayes model. JSON API docs: <a href="/docs">/docs</a></div>
+  <div class="footer">Word + character TF-IDF with Naive Bayes. JSON API docs: <a href="/docs">/docs</a></div>
 </div>
 </body>
 </html>

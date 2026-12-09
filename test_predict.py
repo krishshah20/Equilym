@@ -13,10 +13,11 @@ import joblib
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
+from sklearn.base import clone
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics import f1_score, precision_score, recall_score
 from sklearn.model_selection import train_test_split
-from sklearn.pipeline import Pipeline
+from sklearn.pipeline import FeatureUnion, Pipeline
 
 from app import app
 from predict import predict_sms
@@ -70,16 +71,23 @@ def model():
 
 
 def test_model_is_full_pipeline(model):
+    # v2: word TF-IDF + character TF-IDF joined, then Naive Bayes
     assert isinstance(model, Pipeline)
-    assert isinstance(model.named_steps["tfidf"], TfidfVectorizer)
+    features = model.named_steps["features"]
+    assert isinstance(features, FeatureUnion)
+    parts = dict(features.transformer_list)
+    assert isinstance(parts["word"], TfidfVectorizer) and parts["word"].analyzer == "word"
+    assert isinstance(parts["char"], TfidfVectorizer) and parts["char"].analyzer == "char_wb"
     assert list(model.classes_) == [0, 1]
 
 
 def test_tfidf_learned_from_training_data_only(model, split):
-    # if the vectorizer had seen test messages its vocabulary would be different
+    # if the vectorizers had seen test messages their vocabularies would be different
     X_train, X_test, y_train, y_test = split
-    train_only = TfidfVectorizer(**model.named_steps["tfidf"].get_params()).fit(X_train)
-    assert train_only.vocabulary_ == model.named_steps["tfidf"].vocabulary_
+    train_only = dict(clone(model.named_steps["features"]).fit(X_train).transformer_list)
+    saved = dict(model.named_steps["features"].transformer_list)
+    assert train_only["word"].vocabulary_ == saved["word"].vocabulary_
+    assert train_only["char"].vocabulary_ == saved["char"].vocabulary_
 
 
 def test_saved_metrics_are_reproducible(model, split):
@@ -101,6 +109,21 @@ def test_obvious_spam():
 def test_obvious_ham():
     result = predict_sms("Hey, are we still meeting for lunch at 1pm today?")
     assert result["label"] == "ham"
+
+
+@pytest.mark.parametrize("text", [
+    "WINN3R!! You have w0n a guaranteed ca$h prize. Call n0w to claim",
+    "You have w0n a gu@ranteed c@sh pr1ze! Call now to cl@im your reward",
+    "URG3NT! Your mobile number has won a 2000 pr1ze. C@ll now to claim",
+])
+def test_disguised_spam_detected(text):
+    # robustness: character n-grams still recognise words like "pr1ze" and "c@sh"
+    assert predict_sms(text)["label"] == "spam"
+
+
+@pytest.mark.parametrize("text", ["gr8 c u l8r at the canteen", "ok gr8, see u 2moro at 10"])
+def test_normal_slang_not_blocked(text):
+    assert predict_sms(text)["label"] == "ham"
 
 
 def test_probabilities_are_valid():
